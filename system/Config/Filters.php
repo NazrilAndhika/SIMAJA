@@ -22,6 +22,7 @@ use CodeIgniter\Filters\InvalidChars;
 use CodeIgniter\Filters\PageCache;
 use CodeIgniter\Filters\PerformanceMetrics;
 use CodeIgniter\Filters\SecureHeaders;
+// use App\Filters\AdminFilter;
 
 /**
  * Filters configuration
@@ -47,6 +48,8 @@ class Filters extends BaseConfig
         'forcehttps'    => ForceHTTPS::class,
         'pagecache'     => PageCache::class,
         'performance'   => PerformanceMetrics::class,
+        // 'admin'    => \App\Filters\AdminFilter::class, 
+        
     ];
 
     /**

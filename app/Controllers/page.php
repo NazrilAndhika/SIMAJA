@@ -3,7 +3,7 @@
 namespace App\Controllers;
 
 use App\Controllers\BaseController;
-// Load Semua Model
+// Load Semua Model yang diperlukan
 use App\Models\JadwalModel;
 use App\Models\PendaftaranModel;
 use App\Models\AbsensiModel;
@@ -13,53 +13,73 @@ use App\Models\UserProgressModel;
 use App\Models\SoalModel;
 use App\Models\JawabanModel;
 use App\Models\NilaiModel;
-use App\Models\ProfileModel;
+use App\Models\ProfileModel; 
+use App\Models\HomeContentModel; // Model untuk Konten Home
 use CodeIgniter\I18n\Time;
 
 class Page extends BaseController
 {
-    // KONSTRUKTOR
+    // KONSTRUKTOR: Load Helper Auth & Form agar bisa dipakai di semua fungsi
     public function __construct()
     {
         helper(['auth', 'form']);
     }
 
-    
-    // 1. HALAMAN UTAMA (HOME) - PERBAIKAN DI SINI
-    
+    // -----------------------------------------------------------------------
+    // 1. HALAMAN UTAMA (HOME)
+    // -----------------------------------------------------------------------
     public function index()
     {
         $jadwalModel = new JadwalModel();
         $pendaftaranModel = new PendaftaranModel();
+        $homeModel = new HomeContentModel();
 
+        // 1. Ambil data konten home dari database (ID 1)
+        $homeContent = $homeModel->find(1);
+
+        // Fallback jika data kosong
+        if (!$homeContent) {
+            $homeContent = [
+                'hero_title'       => 'Hi, Selamat Datang di SIMAJA',
+                'hero_subtitle'    => 'Sistem Manajemen Study Jam',
+                'hero_description' => 'Temukan pengalaman belajar baru bersama SIMAJA.',
+                'hero_image'       => 'studyjam.png'
+            ];
+        }
+
+        // 2. Ambil 6 jadwal terdekat
         $dataJadwal = $jadwalModel->orderBy('tanggal', 'ASC')->findAll(6);
 
         $userId = user_id();
         $daftarJadwalSaya = [];
 
+        // 3. Cek status pendaftaran user
         if ($userId) {
             $dataPendaftaran = $pendaftaranModel->where('user_id', $userId)->findAll();
             $daftarJadwalSaya = array_column($dataPendaftaran, 'jadwal_id');
         }
 
         $data = [
-            'title' => 'Home - SIMAJA',
-            'jadwal_home' => $dataJadwal,
-            'jadwal_saya' => $daftarJadwalSaya
+            'title'        => 'Home - SIMAJA',
+            'jadwal_home'  => $dataJadwal,
+            'jadwal_saya'  => $daftarJadwalSaya,
+            'home_content' => $homeContent // Kirim data konten ke view
         ];
 
-        // PERUBAHAN PENTING: Mengarahkan ke folder 'layout/home'
+        // Pastikan view ini ada di app/Views/home.php
+        // Jika file Anda ada di layout, ubah menjadi 'layout/home'
         return view('layout/home', $data); 
     }
 
-    
+    // -----------------------------------------------------------------------
     // 2. FITUR JADWAL & PENDAFTARAN
-    
+    // -----------------------------------------------------------------------
     public function jadwal()
     {
         $jadwalModel = new JadwalModel();
         $pendaftaranModel = new PendaftaranModel();
 
+        // Ambil SEMUA data jadwal
         $dataJadwal = $jadwalModel->orderBy('tanggal', 'ASC')->findAll();
         
         $userId = user_id();
@@ -98,6 +118,7 @@ class Page extends BaseController
             return redirect()->back()->with('error', 'Kuota penuh.');
         }
 
+        // Transaksi Database untuk konsistensi data
         $db = \Config\Database::connect();
         $db->transStart();
             $pendaftaranModel->save(['user_id' => $userId, 'jadwal_id' => $jadwalId]);
@@ -109,9 +130,9 @@ class Page extends BaseController
         return redirect()->back()->with('pesan', 'Berhasil mendaftar Study Jam!');
     }
 
-    
+    // -----------------------------------------------------------------------
     // 3. FITUR ABSENSI
-    
+    // -----------------------------------------------------------------------
     public function rekap($jadwalId)
     {
         $jadwalModel = new JadwalModel();
@@ -131,7 +152,7 @@ class Page extends BaseController
 
     public function absensi($jadwalId = null)
     {
-        
+        if (!logged_in()) return redirect()->to('/login');
         if (is_null($jadwalId)) return redirect()->to('/jadwal');
 
         $jadwalModel = new JadwalModel();
@@ -152,7 +173,7 @@ class Page extends BaseController
 
     public function kirimAbsensi()
     {
-        
+        if (!logged_in()) return redirect()->to('/login');
 
         $jadwalId = $this->request->getPost('jadwal_id');
         $status = $this->request->getPost('status');
@@ -173,9 +194,9 @@ class Page extends BaseController
         return redirect()->to('/jadwal')->with('pesan', 'Absensi berhasil dikirim!');
     }
 
-    
-    // 4. FITUR MATERI & PROGRESS
-    
+    // -----------------------------------------------------------------------
+    // 4. FITUR MATERI & PROGRESS (LMS)
+    // -----------------------------------------------------------------------
     public function materi()
     {
         $materiModel = new MateriModel();
@@ -186,6 +207,7 @@ class Page extends BaseController
         $progressData = [];
 
         if ($userId) {
+            // Hitung progress: berapa pertemuan selesai per materi
             $userProgress = $progressModel
                                 ->select('materi_id, COUNT(id) as completed')
                                 ->where('user_id', $userId)
@@ -194,6 +216,7 @@ class Page extends BaseController
                                 ->findAll();
 
             foreach ($userProgress as $p) {
+                // Pastikan key array adalah ID Materi yang valid
                 if (!empty($p['materi_id'])) {
                     $progressData[$p['materi_id']] = ['completed' => (int)$p['completed']];
                 }
@@ -211,7 +234,7 @@ class Page extends BaseController
 
     public function detailMateri($materiId)
     {
-        
+        if (!logged_in()) return redirect()->to('/login');
 
         $materiModel = new MateriModel();
         $pertemuanModel = new PertemuanModel();
@@ -221,6 +244,7 @@ class Page extends BaseController
         $materi = $materiModel->find($materiId);
         if(!$materi) return redirect()->back();
 
+        // Ambil list ID pertemuan yang sudah selesai (untuk checklist)
         $completedIds = $progressModel->select('pertemuan_id')
                             ->where('user_id', $userId)
                             ->where('materi_id', $materiId)
@@ -239,10 +263,12 @@ class Page extends BaseController
 
     public function belajar($pertemuanId)
     {
-        
+        if (!logged_in()) return redirect()->to('/login');
 
         $pertemuanModel = new PertemuanModel();
         $materiModel = new MateriModel();
+        $progressModel = new UserProgressModel();
+        $userId = user_id();
 
         $pertemuan = $pertemuanModel->find($pertemuanId);
         if (!$pertemuan) return redirect()->back();
@@ -250,6 +276,15 @@ class Page extends BaseController
         $materi = $materiModel->find($pertemuan['materi_id']);
         $allPertemuan = $pertemuanModel->getByMateri($materi['id']); 
         
+        // Ambil list pertemuan yang sudah selesai untuk checklist di sidebar
+        $completedIds = $progressModel->select('pertemuan_id')
+                            ->where('user_id', $userId)
+                            ->where('materi_id', $materi['id'])
+                            ->where('is_completed', 1)
+                            ->findAll();
+        $completedList = array_column($completedIds, 'pertemuan_id');
+
+        // Logika Navigasi Prev/Next
         $prev = null;
         $next = null;
 
@@ -266,75 +301,130 @@ class Page extends BaseController
             'materi' => $materi,
             'pertemuan' => $pertemuan,
             'prev' => $prev,
-            'next' => $next
+            'next' => $next,
+            // Data tambahan untuk sidebar playlist
+            'list_pertemuan' => $allPertemuan,
+            'completed_list' => $completedList
         ];
 
         return view('page/belajar', $data);
     }
 
+    // PERBAIKAN LOGIKA: Ambil materi_id dari Database agar akurat
     public function markComplete()
     {
-        
+        if (!logged_in()) return redirect()->to('/login');
 
         $pertemuanId = $this->request->getPost('pertemuan_id');
+        $nextId = $this->request->getPost('next_id'); // Tambahan untuk redirect ke next materi
         $userId = user_id();
 
         $progressModel = new UserProgressModel();
         $pertemuanModel = new PertemuanModel();
 
+        // 1. Cari data pertemuan untuk dapat ID Materi yang valid dari DB
         $pertemuan = $pertemuanModel->find($pertemuanId);
-        if (!$pertemuan) return redirect()->back()->with('error', 'Data pertemuan tidak valid.');
+        
+        if (!$pertemuan) {
+            return redirect()->back()->with('error', 'Data pertemuan tidak valid.');
+        }
 
-        $materiId = $pertemuan['materi_id']; 
+        $materiId = $pertemuan['materi_id']; // Ambil dari DB, bukan input form yang rawan salah
 
+        // 2. Cek duplikasi
         $exists = $progressModel->where([
             'user_id' => $userId, 
             'pertemuan_id' => $pertemuanId
         ])->first();
 
+        // 3. Simpan jika belum ada
         if (!$exists) {
             $progressModel->save([
                 'user_id' => $userId,
-                'materi_id' => $materiId, 
+                'materi_id' => $materiId, // Pastikan ini tersimpan
                 'pertemuan_id' => $pertemuanId,
                 'is_completed' => 1,
                 'completed_at' => Time::now()
             ]);
         }
         
+        // Redirect logic baru
+        if ($nextId) {
+            return redirect()->to('/materi/belajar/' . $nextId);
+        }
+
         return redirect()->to('/materi/detail/' . $materiId)->with('pesan', 'Progress berhasil dicatat!');
     }
 
-    
+    // =======================================================================
     // 5. FITUR QUIZ
+    // =======================================================================
     
+    // Halaman 1: Daftar Materi (Kategori Kuis)
     public function quiz()
     {
-        $pertemuanModel = new PertemuanModel();
-        $nilaiModel = new NilaiModel();
-        
-        $listPertemuan = $pertemuanModel->findAll(); 
-        $userId = user_id();
-        $nilaiUser = [];
+        if (!logged_in()) return redirect()->to('/login');
 
-        if ($userId) {
-            $dataNilai = $nilaiModel->where('user_id', $userId)->findAll();
-            foreach($dataNilai as $n) {
-                $nilaiUser[$n['pertemuan_id']] = $n['skor'];
-            }
+        $materiModel = new MateriModel();
+        $pertemuanModel = new PertemuanModel();
+        
+        // Ambil semua materi
+        $materiList = $materiModel->findAll();
+        
+        // Tambahkan data 'first_pertemuan_id' ke setiap materi (agar tombol di view bisa langsung ke soal)
+        foreach ($materiList as &$m) {
+            $firstPertemuan = $pertemuanModel->where('materi_id', $m['id'])
+                                             ->orderBy('urutan', 'ASC')
+                                             ->first();
+            $m['first_pertemuan_id'] = $firstPertemuan ? $firstPertemuan['id'] : null;
         }
 
         $data = [
             'title' => 'Daftar Quiz',
-            'list_pertemuan' => $listPertemuan,
-            'nilai_user' => $nilaiUser
+            'materi_list' => $materiList
         ];
 
         return view('page/quiz', $data);
     }
 
+    // Halaman 2: Daftar Pertemuan Quiz (List Quiz per Materi)
+    public function quizList($materiId)
+    {
+        if (!logged_in()) return redirect()->to('/login');
+
+        $materiModel = new MateriModel();
+        $pertemuanModel = new PertemuanModel();
+        $nilaiModel = new NilaiModel();
+        $userId = user_id();
+
+        // Cek Materi
+        $materi = $materiModel->find($materiId);
+        if (!$materi) return redirect()->to('/quiz');
+
+        // Ambil pertemuan berdasarkan materi
+        $listPertemuan = $pertemuanModel->getByMateri($materiId);
+        
+        // Ambil nilai user untuk materi ini
+        $nilaiUser = [];
+        $dataNilai = $nilaiModel->where('user_id', $userId)->findAll();
+        foreach($dataNilai as $n) {
+            $nilaiUser[$n['pertemuan_id']] = $n['skor'];
+        }
+
+        $data = [
+            'title' => 'Quiz - ' . $materi['judul'],
+            'materi' => $materi,
+            'list_pertemuan' => $listPertemuan,
+            'nilai_user' => $nilaiUser
+        ];
+
+        return view('page/quiz_list', $data);
+    }
+
+    // Halaman 3: Mengerjakan Soal
     public function mulaiQuiz($pertemuanId)
     {
+        if (!logged_in()) return redirect()->to('/login');
 
         $soalModel = new SoalModel();
         $jawabanModel = new JawabanModel();
@@ -344,7 +434,10 @@ class Page extends BaseController
         if (!$pertemuan) return redirect()->to('/quiz')->with('error', 'Pertemuan tidak ditemukan');
 
         $soal = $soalModel->getSoalByPertemuan($pertemuanId);
-        if (empty($soal)) return redirect()->back()->with('warning', 'Belum ada soal quiz untuk pertemuan ini.');
+        
+        if (empty($soal)) {
+            return redirect()->back()->with('warning', 'Belum ada soal quiz untuk pertemuan ini.');
+        }
 
         foreach ($soal as &$s) {
             $s['opsi'] = $jawabanModel->where('soal_id', $s['id'])->findAll();
@@ -362,7 +455,7 @@ class Page extends BaseController
 
     public function submitQuiz()
     {
-        
+        if (!logged_in()) return redirect()->to('/login');
 
         $userId = user_id();
         $pertemuanId = $this->request->getPost('pertemuan_id');
@@ -385,6 +478,7 @@ class Page extends BaseController
 
         $nilaiAkhir = ($totalSoal > 0) ? round(($skorBenar / $totalSoal) * 100) : 0;
 
+        // Simpan/Update Nilai
         $existingNilai = $nilaiModel->getNilai($userId, $pertemuanId);
         $dataSimpan = [
             'user_id' => $userId,
@@ -397,16 +491,24 @@ class Page extends BaseController
         
         $nilaiModel->save($dataSimpan);
 
+        // Redirect logic: Kembali ke Quiz List (jika pakai view terpisah) atau Quiz Menu
+        // Karena di view quiz.php kita set agar langsung ke soal, kita redirect ke quiz utama saja
+        // Atau agar lebih detail, kita cari materi_id-nya
+        $pertemuanModel = new PertemuanModel();
+        $pertemuan = $pertemuanModel->find($pertemuanId);
+        // Bisa redirect ke quiz list jika mau: '/quiz/list/' . $pertemuan['materi_id']
+        // Tapi karena request Anda sebelumnya "langsung ke soal", kita kembalikan ke menu utama quiz
+        
         $pesan = "Quiz Selesai! Nilai Anda: $nilaiAkhir ($skorBenar dari $totalSoal benar)";
         return redirect()->to('/quiz')->with($nilaiAkhir >= 70 ? 'pesan' : 'warning', $pesan);
     }
 
-    
-    // 6. FITUR PROFILE
-    
+    // =======================================================================
+    // 6. FITUR PROFILE & EDIT PROFILE
+    // =======================================================================
     public function profile()
     {
-        
+        if (!logged_in()) return redirect()->to('/login');
 
         $userId = user_id();
         $profileModel = new ProfileModel();
@@ -415,13 +517,16 @@ class Page extends BaseController
 
         $userProfile = $profileModel->getProfile($userId);
 
+        // Hitung Statistik
         $totalPoinArr = $nilaiModel->where('user_id', $userId)->selectSum('skor')->first();
         $totalPoin = $totalPoinArr['skor'] ?? 0;
 
         $materiSelesai = $progressModel->where(['user_id' => $userId, 'is_completed' => 1])->countAllResults();
         $jamBelajar = $materiSelesai * 2; 
 
+        // Ranking Sederhana
         $db = \Config\Database::connect();
+        // Fix SQL Strict Mode
         $query = $db->query("SELECT user_id, SUM(skor) as total_skor FROM nilai GROUP BY user_id ORDER BY total_skor DESC");
         $rankings = $query->getResultArray();
         
@@ -449,7 +554,7 @@ class Page extends BaseController
 
     public function editProfile()
     {
-        
+        if (!logged_in()) return redirect()->to('/login');
 
         $userId = user_id();
         $profileModel = new ProfileModel();
@@ -466,7 +571,7 @@ class Page extends BaseController
 
     public function updateProfile()
     {
-        
+        if (!logged_in()) return redirect()->to('/login');
 
         $userId = user_id();
         $profileModel = new ProfileModel();
@@ -514,45 +619,26 @@ class Page extends BaseController
         return redirect()->to('/profile')->with('pesan', 'Profil berhasil diperbarui!');
     }
 
-    
-    // 7. FITUR UMUM
-    
-    public function search()
-    {
-        $query = $this->request->getGet('q');
-        if (!$query) return redirect()->back();
-
-        $jadwalModel = new JadwalModel();
-        $materiModel = new MateriModel();
-        
-        $data = [
-            'judul' => 'Hasil Pencarian',
-            'query' => $query,
-            'materi' => $materiModel->like('judul', $query)->findAll(),
-            'jadwal' => $jadwalModel->like('judul', $query)->findAll()
-        ];
-
-        return view('page/search', $data);
-    }
-
-    
-    // 8. FITUR PROGRES & PERINGKAT
-    
+    // =======================================================================
+    // 7. FITUR PROGRES (Statistik Belajar Dinamis)
+    // =======================================================================
     public function progres()
     {
-        
+        if (!logged_in()) return redirect()->to('/login');
 
         $userId = user_id();
         $progressModel = new UserProgressModel();
         $materiModel = new MateriModel();
 
+        // 1. Hitung Total Jam Belajar (1 materi = 2 jam)
         $totalSelesai = $progressModel->where(['user_id' => $userId, 'is_completed' => 1])->countAllResults();
         $totalJam = $totalSelesai * 2;
 
+        // 2. Hitung Streak (Fix untuk Group By Date)
         $aktivitas = $progressModel->select('DATE(completed_at) as tanggal')
                                    ->where('user_id', $userId)
                                    ->groupBy('DATE(completed_at)')
-                                   ->orderBy('tanggal', 'DESC')
+                                   ->orderBy('tanggal', 'DESC') 
                                    ->findAll();
         
         $streak = 0;
@@ -577,6 +663,7 @@ class Page extends BaseController
             }
         }
 
+        // 3. Target Bulanan
         $semuaMateri = $materiModel->findAll();
         $targetBulanan = [];
 
@@ -596,6 +683,7 @@ class Page extends BaseController
             ];
         }
 
+        // 4. Jam Belajar Mingguan
         $jamMingguan = [];
         for ($i = 1; $i <= 4; $i++) {
             $startDay = ($i - 1) * 7 + 1;
@@ -625,15 +713,37 @@ class Page extends BaseController
         return view('page/progres', $data);
     }
 
+    // -----------------------------------------------------------------------
+    // 8. FITUR UMUM (Search & Utility)
+    // -----------------------------------------------------------------------
+    public function search()
+    {
+        $query = $this->request->getGet('q');
+        if (!$query) return redirect()->back();
+
+        $jadwalModel = new JadwalModel();
+        $materiModel = new MateriModel();
+        
+        $data = [
+            'judul' => 'Hasil Pencarian',
+            'query' => $query,
+            'materi' => $materiModel->like('judul', $query)->findAll(),
+            'jadwal' => $jadwalModel->like('judul', $query)->findAll()
+        ];
+
+        return view('page/search', $data);
+    }
+
     public function peringkat()
     {
-        
+        if (!logged_in()) return redirect()->to('/login');
 
         $db = \Config\Database::connect();
         
         $builder = $db->table('nilai');
         $builder->select('nilai.user_id, SUM(nilai.skor) as total_skor, profiles.nama_lengkap, profiles.jurusan, profiles.prodi');
         $builder->join('profiles', 'profiles.user_id = nilai.user_id', 'left');
+        // Fix SQL Strict Mode
         $builder->groupBy('nilai.user_id, profiles.nama_lengkap, profiles.jurusan, profiles.prodi');
         $builder->orderBy('total_skor', 'DESC');
         
@@ -659,10 +769,11 @@ class Page extends BaseController
         return view('page/peringkat', $data);
     }
 
+    // RESET DATA PROGRESS JIKA ERROR
     public function resetProgress()
     {
         $db = \Config\Database::connect();
         $db->table('user_progress')->truncate();
-        echo "<h1>Berhasil Reset!</h1><a href='".base_url('/materi')."'>Kembali</a>";
+        echo "<h1>Berhasil Reset!</h1><a href='".base_url('/materi')."'>Kembali ke Materi</a>";
     }
 }
